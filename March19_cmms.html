@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MEPF CMMS v3.9</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {font-family:Arial; padding:20px; background:#f4f7f6;}
+.card {background:white; padding:20px; margin-bottom:20px; border-radius:8px;}
+table {width:100%; border-collapse:collapse;}
+th,td {border:1px solid #ddd; padding:8px;}
+th {background:#2c3e50; color:white;}
+.badge {padding:4px 8px; color:white; border-radius:10px;}
+</style>
+</head>
+
+<body>
+
+<h1>MEPF CMMS v3.9</h1>
+<h3>By Engr. Sim Lomongo</h3>
+
+<div class="card">
+<form id="taskForm">
+<input id="equipment" placeholder="Equipment" required>
+<input id="assignedTo" placeholder="Assigned To" required>
+<input type="date" id="dueDate" required>
+
+<select id="category">
+<option>Mechanical</option>
+<option>Electrical</option>
+<option>Plumbing</option>
+<option>Fire Protection</option>
+<option>General</option>
+</select>
+
+<select id="priority">
+<option>Low</option>
+<option>Medium</option>
+<option>High</option>
+</select>
+
+<input type="number" id="cost" placeholder="Cost">
+
+<select id="frequency">
+<option value="None">One-time</option>
+<option>Daily</option>
+<option>Weekly</option>
+<option>Semi-Monthly</option>
+<option>Monthly</option>
+<option>Quarterly</option>
+<option>Semi-Annually</option>
+<option>Annually</option>
+</select>
+
+<input id="task" placeholder="Work details">
+
+<button type="submit">SAVE</button>
+</form>
+</div>
+
+<div class="card">
+<canvas id="categoryChart"></canvas>
+</div>
+
+<div class="card">
+<input id="searchInput" onkeyup="render()" placeholder="Search">
+
+<table>
+<thead>
+<tr>
+<th>WO#</th><th>Equipment</th><th>Personnel</th><th>Due</th>
+<th>Category</th><th>Priority</th><th>Cost</th><th>Frequency</th>
+<th>Status</th><th>Action</th>
+</tr>
+</thead>
+<tbody id="tbody"></tbody>
+</table>
+</div>
+
+<script>
+
+let records = JSON.parse(localStorage.getItem("cmms_v39")||"[]");
+let editIndex=null;
+let chart;
+
+function getNextDate(date,f){
+let d=new Date(date);
+switch(f){
+case "Daily":d.setDate(d.getDate()+1);break;
+case "Weekly":d.setDate(d.getDate()+7);break;
+case "Semi-Monthly":d.setDate(d.getDate()+15);break;
+case "Monthly":d.setMonth(d.getMonth()+1);break;
+case "Quarterly":d.setMonth(d.getMonth()+3);break;
+case "Semi-Annually":d.setMonth(d.getMonth()+6);break;
+case "Annually":d.setFullYear(d.getFullYear()+1);break;
+default:return null;
+}
+return d.toISOString().split("T")[0];
+}
+
+function generateRecurring(){
+let today=new Date().toISOString().split("T")[0];
+records.forEach(r=>{
+if(!r.frequency||r.frequency==="None")return;
+if(r.lastGenerated===today)return;
+
+if(r.dueDate<=today){
+let next=getNextDate(r.dueDate,r.frequency);
+
+records.push({...r,
+woNo:"WO-"+Date.now().toString().slice(-5),
+dueDate:next,
+completed:false,
+lastGenerated:null
+});
+
+r.lastGenerated=today;
+}
+});
+}
+
+function updateChart(){
+let categories=["Mechanical","Electrical","Plumbing","Fire Protection","General"];
+let values=categories.map(c=>
+records.filter(r=>r.category===c)
+.reduce((sum,r)=>sum+(parseFloat(r.cost)||0),0)
+);
+
+if(chart) chart.destroy();
+
+chart=new Chart(document.getElementById("categoryChart"),{
+type:"pie",
+data:{
+labels:categories,
+datasets:[{data:values}]
+}
+});
+}
+
+function render(){
+generateRecurring();
+
+let tbody=document.getElementById("tbody");
+let search=document.getElementById("searchInput").value.toLowerCase();
+tbody.innerHTML="";
+
+records.forEach((r,i)=>{
+if(!r.equipment.toLowerCase().includes(search))return;
+
+let tr=document.createElement("tr");
+
+tr.innerHTML=`
+<td>${r.woNo}</td>
+<td>${r.equipment}</td>
+<td>${r.assignedTo}</td>
+<td>${r.dueDate}</td>
+<td>${r.category}</td>
+<td>${r.priority}</td>
+<td>${r.cost||0}</td>
+<td>${r.frequency||"One-time"}</td>
+<td><span class="badge" style="background:${r.completed?'green':'red'}">${r.completed?'DONE':'PENDING'}</span></td>
+<td>
+<button onclick="toggle(${i})">✔</button>
+<button onclick="edit(${i})">✏️</button>
+<button onclick="del(${i})">🗑</button>
+</td>
+`;
+
+tbody.appendChild(tr);
+});
+
+localStorage.setItem("cmms_v39",JSON.stringify(records));
+updateChart();
+}
+
+document.getElementById("taskForm").addEventListener("submit",e=>{
+e.preventDefault();
+
+let data={
+equipment:equipment.value,
+assignedTo:assignedTo.value,
+dueDate:dueDate.value,
+priority:priority.value,
+category:category.value,
+cost:cost.value,
+task:task.value,
+frequency:frequency.value,
+completed:false,
+lastGenerated:null
+};
+
+if(editIndex!=null){
+records[editIndex]={...records[editIndex],...data};
+editIndex=null;
+}else{
+data.woNo="WO-"+Date.now().toString().slice(-5);
+records.push(data);
+}
+
+taskForm.reset();
+render();
+});
+
+function toggle(i){records[i].completed=!records[i].completed;render();}
+function del(i){if(confirm("Delete?")){records.splice(i,1);render();}}
+function edit(i){
+let r=records[i];
+editIndex=i;
+equipment.value=r.equipment;
+assignedTo.value=r.assignedTo;
+dueDate.value=r.dueDate;
+priority.value=r.priority;
+category.value=r.category;
+cost.value=r.cost;
+task.value=r.task;
+frequency.value=r.frequency;
+}
+
+render();
+
+</script>
+</body>
+</html>
